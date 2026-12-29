@@ -23,6 +23,9 @@ const (
 	testEndpoint    = "proxpass.example"
 	testClientAlice = "alice"
 	testSSHHost     = "pve.example"
+	// Instance credentials seeded by several tests in this package.
+	testAPITokenID     = "root@pam!tok"
+	testAPITokenSecret = "secret"
 )
 
 // newAdminHandler returns a handler over a fresh in-memory repo plus a
@@ -76,10 +79,10 @@ func TestAddInstanceRoundTrips(t *testing.T) {
 	h, _, ctx := newAdminHandler(t)
 
 	body := AddInstanceJSONRequestBody{
-		Name:             "pve",
+		Name:             testInstanceName,
 		APIURL:           "https://pve:8006",
-		APITokenID:       "root@pam!tok",
-		APITokenSecret:   "secret",
+		APITokenID:       testAPITokenID,
+		APITokenSecret:   testAPITokenSecret,
 		ConsoleTransport: ProxmoxInstanceConsoleTransportTermproxy,
 		Node:             "pve1",
 		InsecureTLS:      true,
@@ -170,8 +173,8 @@ func TestConfirmGuestMakesItConnectable(t *testing.T) {
 	h, repo, ctx := newAdminHandler(t)
 
 	inst := &models.ProxmoxInstance{
-		Name: "pve", APIURL: "https://pve:8006", APITokenID: "root@pam!tok",
-		APITokenSecret: "secret", ConsoleTransport: models.ConsoleTransportTermProxy, Node: "pve1",
+		Name: testInstanceName, APIURL: "https://pve:8006", APITokenID: testAPITokenID,
+		APITokenSecret: testAPITokenSecret, ConsoleTransport: models.ConsoleTransportTermProxy, Node: "pve1",
 	}
 	if err := repo.AddProxmoxInstance(t.Context(), inst); err != nil {
 		t.Fatalf("seed instance: %v", err)

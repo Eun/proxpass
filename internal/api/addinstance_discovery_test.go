@@ -22,7 +22,7 @@ func addInstanceBody() AddInstanceJSONRequestBody {
 	return AddInstanceJSONRequestBody{
 		Name:             testInstanceName,
 		APIURL:           "https://pve.example:8006",
-		APITokenID:       "root@pam!tok",
+		APITokenID:       testAPITokenID,
 		APITokenSecret:   "tok-secret",
 		ConsoleTransport: ProxmoxInstanceConsoleTransportTermproxy,
 		Node:             testInstanceName,
