@@ -121,12 +121,13 @@ func fromAPIGroup(in *ClientGroup) *models.Group {
 
 func toAPIGuestRow(g *models.Guest) GuestRow {
 	return GuestRow{
-		ID:         g.ID,
-		InstanceID: g.InstanceID,
-		Name:       g.Name,
-		ProxmoxID:  g.ProxmoxID,
-		Status:     GuestRowStatus(g.Status),
-		Type:       GuestRowType(g.Type),
+		ID:          g.ID,
+		InstanceID:  g.InstanceID,
+		Name:        g.Name,
+		ProxmoxID:   g.ProxmoxID,
+		Status:      GuestRowStatus(g.Status),
+		Type:        GuestRowType(g.Type),
+		NeedsReview: &g.NeedsReview,
 	}
 }
 

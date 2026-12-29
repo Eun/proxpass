@@ -931,6 +931,38 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/guests/{id}/confirm:
+    parameters:
+      - $ref: "#/components/parameters/RowId"
+    post:
+      tags: [admin]
+      summary: Confirm a guest that needs review.
+      description: |
+        Mirrors `db.Repository.ConfirmGuest`. A guest row that discovery could
+        not match to an earlier one with certainty (for example a VMID that
+        reappeared without a readable identity fingerprint) is flagged
+        `needs_review` and is not connectable, whatever it is granted. This
+        clears the flag, so the guest's grants take effect. The updated guest
+        is returned.
+      operationId: confirmGuest
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: The guest, with `needs_review` cleared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestRow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/access-rules:
     get:
       tags: [admin]
@@ -1956,6 +1988,11 @@ components:
         instance_id:
           type: integer
           format: int64
+        needs_review:
+          type: boolean
+          description: |
+            True while an administrator has yet to confirm the guest (see
+            `POST /v1/guests/{id}/confirm`). Such a guest is not connectable.
 
     AccessRuleRow:
       type: object
@@ -2026,6 +2063,7 @@ components:
         - admin_key.removed
         - access.granted
         - access.revoked
+        - guest.confirmed
         - instance_access.granted
         - instance_access.revoked
         - policy.set
@@ -2049,6 +2087,7 @@ components:
         - EventAdminKeyRemoved
         - EventAccessGranted
         - EventAccessRevoked
+        - EventGuestConfirmed
         - EventInstanceAccessGranted
         - EventInstanceAccessRevoked
         - EventPolicySet
