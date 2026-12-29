@@ -8,7 +8,7 @@ require (
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/miekg/dns v1.1.73
+	github.com/miekg/dns v1.1.74
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pkg/sftp v1.13.12
 	github.com/pressly/goose/v3 v3.30.1
