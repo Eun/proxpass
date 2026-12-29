@@ -3,6 +3,7 @@ module proxpass
 go 1.26.0
 
 require (
+	github.com/Eun/filter-go v0.0.1
 	github.com/coder/websocket v1.8.15
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/go-chi/chi/v5 v5.5.0

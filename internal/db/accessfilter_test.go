@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"proxpass/internal/filter"
+	"github.com/Eun/filter-go"
+
 	"proxpass/internal/models"
 )
 
