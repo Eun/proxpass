@@ -10,6 +10,35 @@ import (
 	ucli "github.com/urfave/cli/v3"
 )
 
+// argsGuestTarget is the ArgsUsage of the commands that take one guest.
+const argsGuestTarget = "<identifier>[@<instance>]"
+
+// guestConfirm clears needs_review on the guest named by the first argument.
+func guestConfirm(ctx context.Context, deps *Deps, cmd *ucli.Command) error {
+	if cmd.NArg() != 1 {
+		return fmt.Errorf("usage: guest confirm " + argsGuestTarget)
+	}
+	guests, err := deps.Repo.ListGuests(ctx)
+	if err != nil {
+		return err
+	}
+	instances, err := deps.Repo.ListProxmoxInstances(ctx)
+	if err != nil {
+		return err
+	}
+	instName, identifier := ParseGuestTarget(cmd.Args().First(), InstanceLookup(instances))
+	guest, inst, err := ResolveGuestAndInstance(identifier, instName, guests, instances)
+	if err != nil {
+		return err
+	}
+	if err := deps.Repo.ConfirmGuest(ctx, guest.ID); err != nil {
+		return err
+	}
+	fmt.Fprintf(deps.Out, "Confirmed %s%d (%s) on %s.\n",
+		guest.Type, guest.ProxmoxID, guest.Name, inst.Name)
+	return nil
+}
+
 func guestCmd(deps *Deps) *ucli.Command { //nolint:gocognit // CLI command tree
 	return &ucli.Command{
 		Name:   "guest",
@@ -55,7 +84,7 @@ func guestCmd(deps *Deps) *ucli.Command { //nolint:gocognit // CLI command tree
 			{
 				Name:      cmdConnect,
 				Usage:     "Connect to a guest console",
-				ArgsUsage: "<identifier>[@<instance>]",
+				ArgsUsage: argsGuestTarget,
 				Action: func(ctx context.Context, cmd *ucli.Command) error {
 					if cmd.NArg() < 1 {
 						return fmt.Errorf(
@@ -96,32 +125,8 @@ func guestCmd(deps *Deps) *ucli.Command { //nolint:gocognit // CLI command tree
 			{
 				Name:      "confirm",
 				Usage:     "Confirm a guest that needs review, so it becomes connectable",
-				ArgsUsage: "<identifier>[@<instance>]",
-				Action: func(ctx context.Context, cmd *ucli.Command) error {
-					if cmd.NArg() != 1 {
-						return fmt.Errorf("usage: guest confirm <identifier>[@<instance>]")
-					}
-					guests, err := deps.Repo.ListGuests(ctx)
-					if err != nil {
-						return err
-					}
-					instances, err := deps.Repo.ListProxmoxInstances(ctx)
-					if err != nil {
-						return err
-					}
-					instName, identifier := ParseGuestTarget(
-						cmd.Args().First(), InstanceLookup(instances))
-					guest, inst, err := ResolveGuestAndInstance(identifier, instName, guests, instances)
-					if err != nil {
-						return err
-					}
-					if err := deps.Repo.ConfirmGuest(ctx, guest.ID); err != nil {
-						return err
-					}
-					fmt.Fprintf(deps.Out, "Confirmed %s%d (%s) on %s.\n",
-						guest.Type, guest.ProxmoxID, guest.Name, inst.Name)
-					return nil
-				},
+				ArgsUsage: argsGuestTarget,
+				Action:    func(ctx context.Context, cmd *ucli.Command) error { return guestConfirm(ctx, deps, cmd) },
 			},
 			{
 				Name:      cmdInspect,

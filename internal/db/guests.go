@@ -70,9 +70,8 @@ func (r *sqlRepo) upsertGuest(ctx context.Context, guest *models.Guest, discover
 		return err
 	}
 
-	switch {
-	case existing.IdentityFingerprint != "" && guest.IdentityFingerprint != "" &&
-		existing.IdentityFingerprint != guest.IdentityFingerprint:
+	if existing.IdentityFingerprint != "" && guest.IdentityFingerprint != "" &&
+		existing.IdentityFingerprint != guest.IdentityFingerprint {
 		if err := r.supersedeGuest(ctx, existing.ID, now); err != nil {
 			return err
 		}

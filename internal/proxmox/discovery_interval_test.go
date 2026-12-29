@@ -13,6 +13,9 @@ import (
 	"proxpass/internal/proxmox"
 )
 
+// fpWeb is the identity fingerprint the lifecycle tests give their guest.
+const fpWeb = "uid:web"
+
 // fakeDiscoverer returns whatever guest list the test currently wants, and
 // counts how many times it was polled.
 type fakeDiscoverer struct {
@@ -274,7 +277,7 @@ func waitForGuestCount(t *testing.T, repo db.Repository, want int) {
 func TestDiscoveryKeepsGrantsOfAStoppedGuest(t *testing.T) {
 	fake := &fakeDiscoverer{}
 	fake.set(&models.Guest{
-		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:web",
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: fpWeb,
 		Status: models.StatusRunning, ProxmoxID: 100,
 	})
 	repo, d := discoveryEnv(t, fake)
@@ -298,7 +301,7 @@ func TestDiscoveryKeepsGrantsOfAStoppedGuest(t *testing.T) {
 
 	// The guest is shut down, then the poll runs again.
 	fake.set(&models.Guest{
-		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:web",
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: fpWeb,
 		Status: models.StatusStopped, ProxmoxID: 100,
 	})
 	if err := d.RunOnce(ctx); err != nil {
@@ -319,7 +322,7 @@ func TestDiscoveryKeepsGrantsOfAStoppedGuest(t *testing.T) {
 
 	// It comes back: same row, grant live again.
 	fake.set(&models.Guest{
-		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:web",
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: fpWeb,
 		Status: models.StatusRunning, ProxmoxID: 100,
 	})
 	if err := d.RunOnce(ctx); err != nil {

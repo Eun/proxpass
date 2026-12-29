@@ -71,7 +71,7 @@ func BuildClient(deps *ClientDeps) *ucli.Command {
 					{
 						Name:      cmdConnect,
 						Usage:     "Connect to a guest's console",
-						ArgsUsage: "<identifier>[@<instance>]",
+						ArgsUsage: argsGuestTarget,
 						Action: func(_ context.Context, cmd *ucli.Command) error {
 							return clientGuestConnect(deps, cmd)
 						},

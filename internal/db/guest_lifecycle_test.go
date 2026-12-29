@@ -20,11 +20,11 @@ func lifecycleSetup(t *testing.T) (Repository, *models.Client) {
 	return repo, c
 }
 
-func lifecycleGuest(t *testing.T, repo Repository, vmid int, fp string) *models.Guest {
+func lifecycleGuest(t *testing.T, repo Repository, fp string) *models.Guest {
 	t.Helper()
 	g := &models.Guest{
 		Type: models.GuestTypeCT, Name: "g", Status: models.StatusRunning,
-		ProxmoxID: vmid, InstanceID: 1, IdentityFingerprint: fp,
+		ProxmoxID: 100, InstanceID: 1, IdentityFingerprint: fp,
 	}
 	if err := repo.UpsertGuest(context.Background(), g); err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func mustAccess(t *testing.T, repo Repository, cid, gid int64, want bool, msg st
 func TestReconcileKeepsGrantsWhileMissing(t *testing.T) {
 	repo, c := lifecycleSetup(t)
 	ctx := context.Background()
-	g := lifecycleGuest(t, repo, 100, "uid:a")
+	g := lifecycleGuest(t, repo, "uid:a")
 	if err := repo.GrantClientAccess(ctx, c.ID, []int64{g.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestReconcileKeepsGrantsWhileMissing(t *testing.T) {
 	mustAccess(t, repo, c.ID, g.ID, false, "missing guest")
 
 	// Back again: connectable and the grant is still there.
-	g2 := lifecycleGuest(t, repo, 100, "uid:a")
+	g2 := lifecycleGuest(t, repo, "uid:a")
 	if g2.ID != g.ID {
 		t.Fatalf("same identity must reuse the row: %d vs %d", g2.ID, g.ID)
 	}
@@ -90,7 +90,7 @@ func TestReconcileKeepsGrantsWhileMissing(t *testing.T) {
 func TestReconcileRetention(t *testing.T) {
 	repo, c := lifecycleSetup(t)
 	ctx := context.Background()
-	g := lifecycleGuest(t, repo, 100, "uid:a")
+	g := lifecycleGuest(t, repo, "uid:a")
 	if err := repo.GrantClientAccess(ctx, c.ID, []int64{g.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestReconcileRetention(t *testing.T) {
 func TestReconcileZeroRetentionHardDeletes(t *testing.T) {
 	repo, c := lifecycleSetup(t)
 	ctx := context.Background()
-	g := lifecycleGuest(t, repo, 100, "uid:a")
+	g := lifecycleGuest(t, repo, "uid:a")
 	if err := repo.GrantClientAccess(ctx, c.ID, []int64{g.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestReconcileZeroRetentionHardDeletes(t *testing.T) {
 func TestVMIDReuseDoesNotInheritGrants(t *testing.T) {
 	repo, c := lifecycleSetup(t)
 	ctx := context.Background()
-	old := lifecycleGuest(t, repo, 100, "uid:old")
+	old := lifecycleGuest(t, repo, "uid:old")
 	if err := repo.GrantClientAccess(ctx, c.ID, []int64{old.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestVMIDReuseDoesNotInheritGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fresh := lifecycleGuest(t, repo, 100, "uid:new")
+	fresh := lifecycleGuest(t, repo, "uid:new")
 	if fresh.ID == old.ID {
 		t.Fatal("a different identity must get a new row")
 	}

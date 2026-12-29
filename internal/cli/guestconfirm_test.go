@@ -12,7 +12,7 @@ import (
 func TestGuestConfirmClearsNeedsReview(t *testing.T) {
 	repo, inst := newInstanceAccessRepo(t)
 	g := &models.Guest{
-		Type: models.GuestTypeCT, Name: "web", Status: models.StatusRunning,
+		Type: models.GuestTypeCT, Name: webGuestName, Status: models.StatusRunning,
 		ProxmoxID: 100, InstanceID: inst.ID,
 	}
 	if err := repo.UpsertDiscoveredGuest(t.Context(), g); err != nil {

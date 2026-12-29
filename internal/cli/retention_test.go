@@ -38,6 +38,9 @@ func runDiscover(t *testing.T, repo db.Repository, seen []*models.Guest, args ..
 	return cmd.Run(t.Context(), append([]string{testBinary, "discover"}, args...))
 }
 
+// webGuestName is the name the guest tests in this package give their guest.
+const webGuestName = "web"
+
 func guestCount(t *testing.T, repo db.Repository) int {
 	t.Helper()
 	guests, err := repo.ListGuests(t.Context())
@@ -47,11 +50,11 @@ func guestCount(t *testing.T, repo db.Repository) int {
 	return len(guests)
 }
 
-// `discover' honours --guest-retention, and otherwise the value `serve' stored:
+// `discover' respects --guest-retention, and otherwise the value `serve' stored:
 // a guest that stopped is kept with the default, and deleted at once with 0.
 func TestDiscoverHonoursGuestRetention(t *testing.T) {
 	running := &models.Guest{
-		Type: models.GuestTypeCT, Name: "web", Status: models.StatusRunning, ProxmoxID: 100,
+		Type: models.GuestTypeCT, Name: webGuestName, Status: models.StatusRunning, ProxmoxID: 100,
 	}
 	stopped := *running
 	stopped.Status = models.StatusStopped

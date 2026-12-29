@@ -13,6 +13,9 @@ import (
 	"proxpass/internal/testenv"
 )
 
+// nameNewCT is the running guest the discovery pass is expected to store.
+const nameNewCT = "newct"
+
 func TestDiscoveryRunOnce(t *testing.T) {
 	env := testenv.New(t)
 
@@ -20,7 +23,7 @@ func TestDiscoveryRunOnce(t *testing.T) {
 	// Only the running guest must be upserted into the DB.
 	factory := func(_ *models.ProxmoxInstance) proxmox.GuestDiscoverer {
 		return &staticDiscoverer{guests: []*models.Guest{
-			{Type: models.GuestTypeCT, ProxmoxID: 300, Name: "newct", Status: models.StatusRunning},
+			{Type: models.GuestTypeCT, ProxmoxID: 300, Name: nameNewCT, Status: models.StatusRunning},
 			{Type: models.GuestTypeVM, ProxmoxID: 400, Name: "newvm", Status: models.StatusStopped},
 		}}
 	}
@@ -47,7 +50,7 @@ func TestDiscoveryRunOnce(t *testing.T) {
 			len(guests), guestNames(t, env.Repo))
 	}
 	for _, g := range guests {
-		wantOffline := g.Name != "newct"
+		wantOffline := g.Name != nameNewCT
 		if offline := g.MissingSince != 0; offline != wantOffline {
 			t.Errorf("guest %q: offline = %v, want %v", g.Name, offline, wantOffline)
 		}
@@ -57,7 +60,7 @@ func TestDiscoveryRunOnce(t *testing.T) {
 	var foundNewCT, foundNewVM bool
 	for _, g := range guests {
 		switch g.Name {
-		case "newct":
+		case nameNewCT:
 			foundNewCT = true
 		case "newvm":
 			foundNewVM = true
