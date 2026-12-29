@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/Eun/filter-go v0.0.1
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.17
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/jackc/pgx/v5 v5.13.0
