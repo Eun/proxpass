@@ -35,6 +35,11 @@ type SessionHandler struct {
 	// use in adminhandlers.go for why it is optional and append-only.
 	discoverer proxmox.DiscovererFactory
 
+	// guestRetention is how long a missing guest keeps its row and grants,
+	// used by the admin RunDiscovery handler. Set with WithGuestRetention;
+	// NewSessionHandler defaults it to proxmox.DefaultGuestRetention.
+	guestRetention time.Duration
+
 	// termProxyChecker verifies, at AddInstance time, that a node's Proxmox VE
 	// version supports the termproxy console transport -- the same check the
 	// CLI runs in checkTermProxyVersion. It needs to reach the Proxmox API, so
@@ -94,7 +99,7 @@ type SessionHandler struct {
 
 // NewSessionHandler returns a handler reading identities from repo.
 func NewSessionHandler(repo db.Repository, logger *log.Logger) *SessionHandler {
-	return &SessionHandler{repo: repo, logger: logger, now: time.Now}
+	return &SessionHandler{repo: repo, logger: logger, now: time.Now, guestRetention: proxmox.DefaultGuestRetention}
 }
 
 // WithRESTAPIToken enables a static admin bearer token for the /v1 admin API.
@@ -156,6 +161,14 @@ func (h *SessionHandler) WithLatestFetcher(
 // Chainable.
 func (h *SessionHandler) WithActivityRetention(d time.Duration) *SessionHandler {
 	h.activityRetention = d
+	return h
+}
+
+// WithGuestRetention sets how long a stopped or absent guest keeps its row and
+// grants before admin-triggered discovery deletes it. Zero deletes at once.
+// Chainable.
+func (h *SessionHandler) WithGuestRetention(d time.Duration) *SessionHandler {
+	h.guestRetention = d
 	return h
 }
 

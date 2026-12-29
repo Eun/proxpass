@@ -36,12 +36,12 @@ func discoverCmd(deps *Deps) *ucli.Command {
 				// Shared with the background discovery loop so a manual
 				// pass produces exactly the same guest list: only running
 				// guests are stored, and anything gone is pruned.
-				stored, removed, err := proxmox.StoreGuests(ctx, deps.Repo, inst, guests)
+				stored, removed, err := proxmox.StoreGuests(ctx, deps.Repo, inst, guests, proxmox.DefaultGuestRetention)
 				if err != nil {
 					fmt.Fprintf(deps.ErrOut, "Instance %q: %v\n", inst.Name, err)
 				}
 				fmt.Fprintf(deps.Out,
-					"Instance %q: %d running guest(s) of %d discovered, %d stale removed.\n",
+					"Instance %q: %d running guest(s) of %d discovered, %d expired removed.\n",
 					inst.Name, stored, len(guests), removed)
 				total += stored
 			}

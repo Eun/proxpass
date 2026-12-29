@@ -463,7 +463,7 @@ func addInstance(
 			}
 			// Shared with the discovery loop: only running guests are
 			// stored, so the list cannot contain an unconnectable guest.
-			stored, _, err := proxmox.StoreGuests(ctx, deps.Repo, i, guests)
+			stored, _, err := proxmox.StoreGuests(ctx, deps.Repo, i, guests, proxmox.DefaultGuestRetention)
 			if err != nil {
 				fmt.Fprintf(deps.ErrOut, "Storing guests: %v\n", err)
 			}

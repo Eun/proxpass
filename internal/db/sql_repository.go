@@ -539,120 +539,6 @@ func (r *sqlRepo) RemoveProxmoxInstance(ctx context.Context, id int64) error {
 	return tx.Commit()
 }
 
-// --- Guests ---
-
-func (r *sqlRepo) UpsertGuest(ctx context.Context, guest *models.Guest) error {
-	err := r.queryRow(ctx,
-		"SELECT id FROM guests WHERE proxmox_id = ? AND instance_id = ?",
-		guest.ProxmoxID, guest.InstanceID).Scan(&guest.ID)
-	if err == sql.ErrNoRows {
-		return r.queryRow(ctx,
-			`INSERT INTO guests (type, name, status, proxmox_id, instance_id, unprivileged)
-			 VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-			guest.Type, guest.Name, guest.Status, guest.ProxmoxID, guest.InstanceID, guest.Unprivileged,
-		).Scan(&guest.ID)
-	} else if err != nil {
-		return err
-	}
-	_, err = r.exec(ctx,
-		"UPDATE guests SET type=?, name=?, status=?, unprivileged=? WHERE id=?",
-		guest.Type, guest.Name, guest.Status, guest.Unprivileged, guest.ID)
-	return err
-}
-
-func (r *sqlRepo) ListGuests(ctx context.Context) ([]*models.Guest, error) {
-	rows, err := r.query(ctx, "SELECT id, type, name, status, proxmox_id, instance_id, unprivileged FROM guests")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var list []*models.Guest
-	for rows.Next() {
-		g := &models.Guest{}
-		if err := rows.Scan(&g.ID, &g.Type, &g.Name, &g.Status, &g.ProxmoxID, &g.InstanceID, &g.Unprivileged); err != nil {
-			return nil, err
-		}
-		list = append(list, g)
-	}
-	return list, rows.Err()
-}
-
-func (r *sqlRepo) GetGuestByID(ctx context.Context, id int64) (*models.Guest, error) {
-	g := &models.Guest{}
-	err := r.queryRow(ctx,
-		"SELECT id, type, name, status, proxmox_id, instance_id, unprivileged FROM guests WHERE id = ?", id).
-		Scan(&g.ID, &g.Type, &g.Name, &g.Status, &g.ProxmoxID, &g.InstanceID, &g.Unprivileged)
-	if err != nil {
-		return nil, err
-	}
-	return g, nil
-}
-
-// RemoveGuestsNotIn deletes guests of an instance that the last discovery
-// pass did not report, together with any access rules pointing at them.
-//
-// Discovery is otherwise append-only, so a guest that is stopped or destroyed
-// on the Proxmox host would linger in the list forever: it would still be
-// offered by the picker and still resolve by name, then fail at connect time
-// because pct enter and qm terminal only work on a running guest.
-//
-// Deleting the access rules alongside the guests matters because guests.id is
-// AUTOINCREMENT but access_rules.guest_id has no foreign key: a stale rule
-// would keep granting access to whatever guest later occupied that row id.
-func (r *sqlRepo) RemoveGuestsNotIn(ctx context.Context, instanceID int64, keep []int) (int, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("begin: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	// Collect the row ids to drop. Doing this in Go rather than with a
-	// NOT IN (...) clause keeps the statement free of dynamic SQL.
-	rows, err := tx.QueryContext(ctx, r.d.rebind("SELECT id, proxmox_id FROM guests WHERE instance_id = ?"), instanceID)
-	if err != nil {
-		return 0, fmt.Errorf("select guests: %w", err)
-	}
-	keepSet := make(map[int]struct{}, len(keep))
-	for _, vmid := range keep {
-		keepSet[vmid] = struct{}{}
-	}
-	var stale []int64
-	for rows.Next() {
-		var id int64
-		var vmid int
-		if err := rows.Scan(&id, &vmid); err != nil {
-			_ = rows.Close()
-			return 0, fmt.Errorf("scan guest: %w", err)
-		}
-		if _, ok := keepSet[vmid]; !ok {
-			stale = append(stale, id)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return 0, fmt.Errorf("iterate guests: %w", err)
-	}
-	if err := rows.Close(); err != nil {
-		return 0, fmt.Errorf("close rows: %w", err)
-	}
-	if len(stale) == 0 {
-		return 0, nil
-	}
-
-	for _, id := range stale {
-		if _, err := tx.ExecContext(ctx, r.d.rebind("DELETE FROM access_rules WHERE guest_id = ?"), id); err != nil {
-			return 0, fmt.Errorf("delete access rules for guest %d: %w", id, err)
-		}
-		if _, err := tx.ExecContext(ctx, r.d.rebind("DELETE FROM guests WHERE id = ?"), id); err != nil {
-			return 0, fmt.Errorf("delete guest %d: %w", id, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit: %w", err)
-	}
-	return len(stale), nil
-}
-
 // --- Clients ---
 
 func (r *sqlRepo) AddClient(ctx context.Context, client *models.Client) error {
@@ -1370,10 +1256,29 @@ func (r *sqlRepo) clientGroupIDs(ctx context.Context, clientID int64) ([]int64, 
 
 // HasAccess returns true if clientID is allowed to reach guestID.
 // Priority: explicit client rule > group rule > default policy.
+//
+// All three tiers are gated on the guest itself first: a grant says who may
+// reach a guest, not that the guest may be reached. A guest that is missing
+// (stopped or absent), superseded by another guest on its vmid, or waiting for
+// an administrator is not connectable whatever the rules say -- and the default
+// policy tier, which never looks at its target, would otherwise let its
+// authorized clients straight in. A guest row that does not exist is refused
+// too, since there is nothing to connect to.
 func (r *sqlRepo) HasAccess(ctx context.Context, clientID, guestID int64) (bool, error) {
+	guest, err := r.GetGuestByID(ctx, guestID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !guest.Connectable() {
+		return false, nil
+	}
+
 	// 1. Direct client rule
 	var exists int
-	err := r.queryRow(ctx,
+	err = r.queryRow(ctx,
 		"SELECT 1 FROM access_rules WHERE type = ? AND subject_id = ? AND guest_id = ? LIMIT 1",
 		models.RuleClient, clientID, guestID).Scan(&exists)
 	if err == nil {

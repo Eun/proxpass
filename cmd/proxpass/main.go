@@ -104,6 +104,17 @@ func serveCommand() *ucli.Command {
 				Value:   5 * time.Minute,
 				Sources: ucli.EnvVars("PROXPASS_DISCOVERY_INTERVAL"),
 			},
+			&ucli.DurationFlag{
+				Name: "guest-retention",
+				Usage: "how long a stopped or absent guest keeps its access " +
+					"grants before discovery deletes it. A missing guest is " +
+					"never connectable, but its grants survive a reboot or " +
+					"maintenance window. A guest that is merely stopped is " +
+					"never deleted, however long that lasts. Set to 0 to " +
+					"delete a non-running guest and its grants at once.",
+				Value:   proxmox.DefaultGuestRetention,
+				Sources: ucli.EnvVars("PROXPASS_GUEST_RETENTION"),
+			},
 			&ucli.StringFlag{
 				Name: "nss-token",
 				Usage: "bearer token the NSS directory routes require " +
@@ -250,10 +261,12 @@ func runServe(ctx context.Context, cmd *ucli.Command) error {
 	}
 
 	restAPIToken := cmd.String("rest-api-token")
+	guestRetention := cmd.Duration("guest-retention")
 
 	// Guest discovery runs in the background; the directory API blocks.
 	discovery := proxmox.NewDiscovery(
-		repo, interval, logger, proxmox.DefaultDiscovererFactory)
+		repo, interval, logger, proxmox.DefaultDiscovererFactory).
+		WithRetention(guestRetention)
 	go discovery.Run(ctx)
 
 	// Activity-log retention runs in the background too, pruning rows older
@@ -276,6 +289,7 @@ func runServe(ctx context.Context, cmd *ucli.Command) error {
 		NSSTokenSet:           nssToken != "",
 		RESTAPITokenSet:       restAPIToken != "",
 		ActivityRetention:     activityRetention.String(),
+		GuestRetention:        guestRetention.String(),
 		ActivityPruneInterval: activityPruneInterval.String(),
 	}
 
@@ -287,7 +301,8 @@ func runServe(ctx context.Context, cmd *ucli.Command) error {
 		WithSettings(settingsSnapshot).
 		WithVersion(version.String()).
 		WithUpdateCheck(cmd.Bool("update-check")).
-		WithActivityRetention(activityRetention)
+		WithActivityRetention(activityRetention).
+		WithGuestRetention(guestRetention)
 
 	logger.Printf("serving directory + session + admin API on %s (nss auth: %t)",
 		listenAddr, nssToken != "")

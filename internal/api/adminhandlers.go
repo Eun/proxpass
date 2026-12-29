@@ -1430,7 +1430,7 @@ func (h *SessionHandler) discoverInstance(
 	}
 	row.Discovered = len(guests)
 
-	stored, removed, err := proxmox.StoreGuests(ctx, h.repo, inst, guests)
+	stored, removed, err := proxmox.StoreGuests(ctx, h.repo, inst, guests, h.guestRetention)
 	if err != nil {
 		msg := err.Error()
 		row.Error = &msg

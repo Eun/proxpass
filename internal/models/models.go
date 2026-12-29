@@ -115,6 +115,37 @@ type Guest struct {
 	// failure. See internal/guesthelper/exec.go (enterArgs).
 	Unprivileged bool  `json:"unprivileged"`
 	InstanceID   int64 `json:"instance_id"`
+
+	// IdentityFingerprint says WHICH guest holds this vmid, as opposed to
+	// which vmid it holds: a vmid is reused when a guest is destroyed and a
+	// new one created, and grants must not follow the number. It is built
+	// from the creation-time identity Proxmox records in the guest config
+	// (see proxmox.guestIdentity) and is empty when none is available. A
+	// rename does not change it.
+	IdentityFingerprint string `json:"-"`
+
+	// MissingSince is the unix time discovery first saw the guest stopped
+	// or absent, 0 while it is running. A missing guest keeps its grants
+	// (so downtime does not cost them) but is never connectable.
+	MissingSince int64 `json:"missing_since,omitempty"`
+	// LastSeenAt is the unix time discovery last saw the guest running.
+	LastSeenAt int64 `json:"last_seen_at,omitempty"`
+	// Superseded marks a row whose vmid now belongs to a DIFFERENT guest
+	// (identity mismatch). Its grants stay with it, so they are never
+	// inherited by the new guest, until the retention window prunes it.
+	Superseded bool `json:"superseded,omitempty"`
+	// NeedsReview marks a guest whose identity could not be established
+	// when it first appeared. It has no access until an administrator
+	// confirms it.
+	NeedsReview bool `json:"needs_review,omitempty"`
+}
+
+// Connectable reports whether a session may be opened to the guest: it must
+// be running as last seen, be the current holder of its vmid, and not be
+// waiting for an administrator. Every connect path goes through this (or the
+// matching filter in db.HasAccess), because a grant alone is not enough.
+func (g *Guest) Connectable() bool {
+	return g.MissingSince == 0 && !g.Superseded && !g.NeedsReview
 }
 
 type Client struct {

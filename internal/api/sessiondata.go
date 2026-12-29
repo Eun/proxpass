@@ -69,6 +69,13 @@ func (h *SessionHandler) ConnectSessionGuest(
 	if guest == nil {
 		return forbidden(), nil
 	}
+	// A guest that is down, superseded or awaiting review is refused for
+	// everyone, administrators included: mayReach short-circuits for an
+	// admin, so without this an admin could open a session to a guest whose
+	// vmid now belongs to something else. Same answer as the other refusals.
+	if !guest.Connectable() {
+		return forbidden(), nil
+	}
 	allowed, err := h.mayReach(ctx, identity, guest.ID)
 	if err != nil {
 		return nil, err
@@ -378,8 +385,24 @@ func (h *SessionHandler) accessibleInstances(
 func (h *SessionHandler) accessibleGuests(
 	ctx context.Context, identity *models.SessionIdentity,
 ) ([]*models.Guest, error) {
+	// Only guests a session could open are offered, administrators too: a
+	// guest that is down has nothing to connect to, and the picker listing
+	// it would offer a choice that always fails.
+	listConnectable := func(ctx context.Context) ([]*models.Guest, error) {
+		all, err := h.repo.ListGuests(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]*models.Guest, 0, len(all))
+		for _, g := range all {
+			if g.Connectable() {
+				out = append(out, g)
+			}
+		}
+		return out, nil
+	}
 	return accessible(ctx, identity,
-		h.repo.ListGuests,
+		listConnectable,
 		func(g *models.Guest) int64 { return g.ID },
 		h.repo.HasAccess)
 }

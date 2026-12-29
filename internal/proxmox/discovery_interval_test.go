@@ -138,9 +138,9 @@ func TestDiscoveryPicksUpNewGuests(t *testing.T) {
 	waitForGuestCount(t, repo, 2)
 }
 
-// A guest that stops must not linger as connectable: pct enter and
-// qm terminal both fail against a stopped guest, so offering it in the
-// picker is a dead end.
+// A guest that stops must not stay connectable: pct enter and qm terminal
+// both fail against a stopped guest. It stays in the list, marked offline,
+// so its grants survive the downtime.
 func TestDiscoveryRemovesStoppedGuests(t *testing.T) {
 	fake := &fakeDiscoverer{}
 	fake.set(
@@ -161,14 +161,12 @@ func TestDiscoveryRemovesStoppedGuests(t *testing.T) {
 		&models.Guest{Type: models.GuestTypeCT, Name: gWeb, Status: models.StatusRunning, ProxmoxID: 100},
 		&models.Guest{Type: models.GuestTypeCT, Name: gDB, Status: models.StatusStopped, ProxmoxID: 101},
 	)
-	waitForGuestCount(t, repo, 1)
-
-	if names := guestNames(t, repo); len(names) != 1 || names[0] != gWeb {
-		t.Errorf("guests = %v, want only [%s]", names, gWeb)
-	}
+	waitForOffline(t, repo, gDB)
+	assertOnline(t, repo, gWeb)
 }
 
-// A guest destroyed on the host must disappear from the list.
+// A guest destroyed on the host goes offline like a stopped one; it is only
+// deleted once the retention window passes.
 func TestDiscoveryRemovesDeletedGuests(t *testing.T) {
 	fake := &fakeDiscoverer{}
 	fake.set(
@@ -189,11 +187,8 @@ func TestDiscoveryRemovesDeletedGuests(t *testing.T) {
 		Type: models.GuestTypeCT, Name: gWeb,
 		Status: models.StatusRunning, ProxmoxID: 100,
 	})
-	waitForGuestCount(t, repo, 1)
-
-	if names := guestNames(t, repo); len(names) != 1 || names[0] != gWeb {
-		t.Errorf("guests = %v, want only [%s]", names, gWeb)
-	}
+	waitForOffline(t, repo, gDB)
+	assertOnline(t, repo, gWeb)
 }
 
 // A renamed guest must not appear twice.
@@ -227,6 +222,40 @@ func TestDiscoveryHandlesRename(t *testing.T) {
 	t.Errorf("guests = %v, want exactly [webserver] after a rename", guestNames(t, repo))
 }
 
+// waitForOffline waits until the named guest is marked missing.
+func waitForOffline(t *testing.T, repo db.Repository, name string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		guests, err := repo.ListGuests(t.Context())
+		if err != nil {
+			t.Fatalf("list guests: %v", err)
+		}
+		for _, g := range guests {
+			if g.Name == name && g.MissingSince != 0 {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("guest %q was not marked offline; guests = %v", name, guestNames(t, repo))
+}
+
+// assertOnline fails unless the named guest is listed and not missing.
+func assertOnline(t *testing.T, repo db.Repository, name string) {
+	t.Helper()
+	guests, _ := repo.ListGuests(t.Context())
+	for _, g := range guests {
+		if g.Name == name {
+			if g.MissingSince != 0 {
+				t.Errorf("guest %q is offline, want online", name)
+			}
+			return
+		}
+	}
+	t.Errorf("guest %q is not listed", name)
+}
+
 func waitForGuestCount(t *testing.T, repo db.Repository, want int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -237,4 +266,111 @@ func waitForGuestCount(t *testing.T, repo db.Repository, want int) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("guests = %v, want %d of them", guestNames(t, repo), want)
+}
+
+// A guest that is stopped for a while must keep its grants. Deleting them on
+// the first poll that sees it stopped meant a reboot window or a month of
+// maintenance cost every client its access.
+func TestDiscoveryKeepsGrantsOfAStoppedGuest(t *testing.T) {
+	fake := &fakeDiscoverer{}
+	fake.set(&models.Guest{
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:web",
+		Status: models.StatusRunning, ProxmoxID: 100,
+	})
+	repo, d := discoveryEnv(t, fake)
+	ctx := t.Context()
+
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("first pass: %v", err)
+	}
+	guests, err := repo.ListGuests(ctx)
+	if err != nil || len(guests) != 1 {
+		t.Fatalf("guests after first pass = %v, %v", guests, err)
+	}
+	web := guests[0]
+	alice := &models.Client{Name: "alice", PublicKeys: []string{"k"}, GroupIDs: []int64{}}
+	if err := repo.AddClient(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.GrantClientAccess(ctx, alice.ID, []int64{web.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The guest is shut down, then the poll runs again.
+	fake.set(&models.Guest{
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:web",
+		Status: models.StatusStopped, ProxmoxID: 100,
+	})
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("second pass: %v", err)
+	}
+
+	rules, err := repo.ListAccessRules(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) != 1 {
+		t.Fatalf("access rules after the guest stopped = %d, want the grant kept", len(rules))
+	}
+	// ...but while it is down nobody can connect.
+	if ok, err := repo.HasAccess(ctx, alice.ID, web.ID); err != nil || ok {
+		t.Fatalf("HasAccess on a stopped guest = %v, %v; want false", ok, err)
+	}
+
+	// It comes back: same row, grant live again.
+	fake.set(&models.Guest{
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:web",
+		Status: models.StatusRunning, ProxmoxID: 100,
+	})
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("third pass: %v", err)
+	}
+	if ok, err := repo.HasAccess(ctx, alice.ID, web.ID); err != nil || !ok {
+		t.Fatalf("HasAccess after the guest restarted = %v, %v; want true", ok, err)
+	}
+}
+
+// A new guest that reuses a destroyed guest's vmid must not inherit its
+// grants, even when the destruction and re-creation fall inside one poll.
+func TestDiscoveryDoesNotLetARecreatedVMIDInheritGrants(t *testing.T) {
+	fake := &fakeDiscoverer{}
+	fake.set(&models.Guest{
+		Type: models.GuestTypeCT, Name: gWeb, IdentityFingerprint: "uid:old",
+		Status: models.StatusRunning, ProxmoxID: 100,
+	})
+	repo, d := discoveryEnv(t, fake)
+	ctx := t.Context()
+
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("first pass: %v", err)
+	}
+	guests, _ := repo.ListGuests(ctx)
+	alice := &models.Client{Name: "alice", PublicKeys: []string{"k"}, GroupIDs: []int64{}}
+	if err := repo.AddClient(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.GrantClientAccess(ctx, alice.ID, []int64{guests[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same vmid, running again at the next poll, but it is a different guest.
+	fake.set(&models.Guest{
+		Type: models.GuestTypeCT, Name: "attacker-box", IdentityFingerprint: "uid:new",
+		Status: models.StatusRunning, ProxmoxID: 100,
+	})
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("second pass: %v", err)
+	}
+
+	all, _ := repo.ListGuests(ctx)
+	for _, g := range all {
+		if g.Name != "attacker-box" {
+			continue
+		}
+		if ok, err := repo.HasAccess(ctx, alice.ID, g.ID); err != nil || ok {
+			t.Fatalf("the new guest inherited alice's grant: %v, %v", ok, err)
+		}
+		return
+	}
+	t.Fatal("the new guest was not stored")
 }

@@ -26,6 +26,7 @@ type SettingsSnapshot struct {
 	RESTAPITokenSet       bool   // whether --rest-api-token was supplied (secret)
 	ActivityRetention     string // --activity-retention (0 = logging disabled)
 	ActivityPruneInterval string // --activity-prune-interval (pruner cadence)
+	GuestRetention        string // --guest-retention (0 = delete non-running guests at once)
 }
 
 // maskSecretSet renders a secret as its set/unset status without revealing it.
@@ -79,6 +80,7 @@ func buildSettings(s *SettingsSnapshot, publicEndpoint string) []SettingEntry {
 		entry("PROXPASS_REST_API_TOKEN", maskSecretSet(s.RESTAPITokenSet)),
 		entry("PROXPASS_ACTIVITY_RETENTION", activityRetentionDisplay(s.ActivityRetention)),
 		entry("PROXPASS_ACTIVITY_PRUNE_INTERVAL", s.ActivityPruneInterval),
+		entry("PROXPASS_GUEST_RETENTION", s.GuestRetention),
 	}
 }
 

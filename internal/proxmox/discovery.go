@@ -18,7 +18,12 @@ type Discovery struct {
 	interval          time.Duration
 	logger            *log.Logger
 	discovererFactory DiscovererFactory
+	retention         time.Duration
 }
+
+// DefaultGuestRetention is how long a stopped or absent guest keeps its row
+// and grants before discovery deletes it.
+const DefaultGuestRetention = 30 * 24 * time.Hour
 
 // NewDiscovery creates a new Discovery loop.
 func NewDiscovery(repo db.Repository, interval time.Duration, logger *log.Logger, factory DiscovererFactory) *Discovery {
@@ -27,7 +32,14 @@ func NewDiscovery(repo db.Repository, interval time.Duration, logger *log.Logger
 		interval:          interval,
 		logger:            logger,
 		discovererFactory: factory,
+		retention:         DefaultGuestRetention,
 	}
+}
+
+// WithRetention sets how long a missing guest is kept (0 deletes it at once).
+func (d *Discovery) WithRetention(retention time.Duration) *Discovery {
+	d.retention = retention
+	return d
 }
 
 // Run starts the periodic discovery loop. It blocks until ctx is canceled.
@@ -110,11 +122,11 @@ func (d *Discovery) discoverInstance(ctx context.Context, inst *models.ProxmoxIn
 
 	d.logger.Printf("discovery: instance %s: found %d guests", inst.Name, len(guests))
 
-	stored, removed, err := StoreGuests(ctx, d.repo, inst, guests)
+	stored, removed, err := StoreGuests(ctx, d.repo, inst, guests, d.retention)
 	if err != nil {
 		return err
 	}
-	d.logger.Printf("discovery: instance %s: stored %d running guest(s), removed %d stale",
+	d.logger.Printf("discovery: instance %s: stored %d running guest(s), pruned %d expired",
 		inst.Name, stored, removed)
 
 	return nil

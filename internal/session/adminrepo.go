@@ -585,8 +585,22 @@ func (r *AdminRepository) UpsertGuest(context.Context, *models.Guest) error {
 	panic(unsupported("UpsertGuest"))
 }
 
-func (r *AdminRepository) RemoveGuestsNotIn(context.Context, int64, []int) (int, error) {
-	panic(unsupported("RemoveGuestsNotIn"))
+func (r *AdminRepository) UpsertDiscoveredGuest(context.Context, *models.Guest) error {
+	panic(unsupported("UpsertDiscoveredGuest"))
+}
+
+func (r *AdminRepository) ConfirmGuest(context.Context, int64) error {
+	panic(unsupported("ConfirmGuest"))
+}
+
+func (r *AdminRepository) RebindGuestAccess(context.Context, int64, int64) error {
+	panic(unsupported("RebindGuestAccess"))
+}
+
+func (r *AdminRepository) ReconcileGuests(
+	context.Context, int64, []db.SeenGuest, time.Duration, time.Time,
+) (int, error) {
+	panic(unsupported("ReconcileGuests"))
 }
 
 func (r *AdminRepository) UpdateClient(context.Context, *models.Client) error {

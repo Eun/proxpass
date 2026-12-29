@@ -207,6 +207,11 @@ type Server struct {
 	// to the SessionHandler. Zero disables activity logging. Set from
 	// PROXPASS_ACTIVITY_RETENTION with WithActivityRetention.
 	activityRetention time.Duration
+
+	// guestRetention is how long a missing guest keeps its grants, passed
+	// through to the SessionHandler for admin-triggered discovery. Set with
+	// WithGuestRetention.
+	guestRetention time.Duration
 }
 
 // NewServer builds the directory server with the default id layout.
@@ -221,6 +226,7 @@ func NewServerWithIDs(repo db.Repository, logger *log.Logger, ids IDLayout) *Ser
 		termProxyChecker: checkTermProxySupport,
 		// On by default; serve overrides from PROXPASS_UPDATE_CHECK.
 		updateCheck: true,
+		guestRetention: proxmox.DefaultGuestRetention,
 	}
 }
 
@@ -301,6 +307,13 @@ func (s *Server) WithLatestFetcher(
 // through to the session handler. Zero disables activity logging. Chainable.
 func (s *Server) WithActivityRetention(d time.Duration) *Server {
 	s.activityRetention = d
+	return s
+}
+
+// WithGuestRetention sets how long a stopped or absent guest keeps its row and
+// grants, for admin-triggered discovery. Zero deletes at once. Chainable.
+func (s *Server) WithGuestRetention(d time.Duration) *Server {
+	s.guestRetention = d
 	return s
 }
 
@@ -418,7 +431,8 @@ func (s *Server) sessionHandler() *SessionHandler {
 		WithVersion(s.version).
 		WithUpdateCheck(s.updateCheck).
 		WithLatestFetcher(s.latestFetcher).
-		WithActivityRetention(s.activityRetention)
+		WithActivityRetention(s.activityRetention).
+		WithGuestRetention(s.guestRetention)
 }
 
 // checkTermProxySupport is the default termProxyChecker wired in production: it
