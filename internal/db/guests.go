@@ -217,18 +217,18 @@ func (r *sqlRepo) ReconcileGuests(
 				return 0, fmt.Errorf("mark guest %d missing: %w", g.id, err)
 			}
 		}
-			if !g.superseded {
-				if _, err := tx.ExecContext(ctx,
-					r.d.rebind("UPDATE guests SET status = ? WHERE id = ?"), models.StatusStopped, g.id); err != nil {
-					return 0, fmt.Errorf("mark guest %d stopped: %w", g.id, err)
-				}
+		if !g.superseded {
+			if _, err := tx.ExecContext(ctx,
+				r.d.rebind("UPDATE guests SET status = ? WHERE id = ?"), models.StatusStopped, g.id); err != nil {
+				return 0, fmt.Errorf("mark guest %d stopped: %w", g.id, err)
 			}
+		}
 
-			// retention 0 keeps the original behavior: drop whatever is not
-			// running, at once.
-			if retention > 0 && missingSince >= now.Add(-retention).Unix() {
-				continue
-			}
+		// retention 0 keeps the original behavior: drop whatever is not
+		// running, at once.
+		if retention > 0 && missingSince >= now.Add(-retention).Unix() {
+			continue
+		}
 		if _, err := tx.ExecContext(ctx, r.d.rebind("DELETE FROM access_rules WHERE guest_id = ?"), g.id); err != nil {
 			return 0, fmt.Errorf("delete access rules for guest %d: %w", g.id, err)
 		}

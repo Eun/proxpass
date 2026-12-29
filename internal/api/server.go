@@ -225,7 +225,7 @@ func NewServerWithIDs(repo db.Repository, logger *log.Logger, ids IDLayout) *Ser
 		repo: repo, logger: logger, ids: ids,
 		termProxyChecker: checkTermProxySupport,
 		// On by default; serve overrides from PROXPASS_UPDATE_CHECK.
-		updateCheck: true,
+		updateCheck:    true,
 		guestRetention: proxmox.DefaultGuestRetention,
 	}
 }
