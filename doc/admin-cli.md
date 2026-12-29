@@ -127,6 +127,10 @@ ssh -p 2222 admin@proxpass admin-key rm \
 
 # Trigger discovery manually
 ssh -p 2222 admin@proxpass discover
+
+# Same, with a one-off retention for stopped guests (0 deletes them at once).
+# Without the flag, `discover` and `instance add` use the value `serve` runs with.
+ssh -p 2222 admin@proxpass discover --guest-retention 24h
 ```
 
 Discovery never deletes a stopped guest's grants right away: see

@@ -262,6 +262,12 @@ func runServe(ctx context.Context, cmd *ucli.Command) error {
 
 	restAPIToken := cmd.String("rest-api-token")
 	guestRetention := cmd.Duration("guest-retention")
+	// Recorded for the admin CLI, which runs in a session and cannot see this
+	// process's flags or environment: its discover and instance add commands
+	// read it back so a manual pass prunes exactly as the discovery loop does.
+	if err := repo.SetSetting(ctx, db.SettingGuestRetention, guestRetention.String()); err != nil {
+		return fmt.Errorf("storing guest retention: %w", err)
+	}
 
 	// Guest discovery runs in the background; the directory API blocks.
 	discovery := proxmox.NewDiscovery(

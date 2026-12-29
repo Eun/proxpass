@@ -162,4 +162,10 @@ const (
 	// proxpass, shown in the guest console's status bar. Empty when the
 	// deployment has not been told what it is.
 	SettingPublicEndpoint = "public_endpoint"
+
+	// SettingGuestRetention is the --guest-retention value `proxpass serve'
+	// runs with, as a Go duration string. The admin CLI runs in a session,
+	// which cannot see serve's environment, so it reads the value from here
+	// to use the same retention as the background discovery loop.
+	SettingGuestRetention = "guest_retention"
 )

@@ -93,6 +93,7 @@ func instanceCmd(deps *Deps) *ucli.Command { //nolint:gocognit,funlen // CLI com
 							" from --url, so when omitted the instance has no SSH host.",
 					},
 					&ucli.StringFlag{Name: "ssh-user", Value: "root", Usage: "SSH username"},
+					guestRetentionFlag(),
 				},
 				Action: func(ctx context.Context, cmd *ucli.Command) error {
 					rawURL := cmd.String("url")
@@ -446,6 +447,11 @@ func addInstance(
 
 	// Run discovery on the new instance.
 	if deps.Discoverer != nil {
+		retention, err := guestRetention(ctx, deps, cmd)
+		if err != nil {
+			fmt.Fprintf(deps.ErrOut, "Discovery skipped: %v\n", err)
+			return nil
+		}
 		// Re-read to get the DB-assigned ID.
 		allInstances, err := deps.Repo.ListProxmoxInstances(ctx)
 		if err != nil {
@@ -463,7 +469,7 @@ func addInstance(
 			}
 			// Shared with the discovery loop: only running guests are
 			// stored, so the list cannot contain an unconnectable guest.
-			stored, _, err := proxmox.StoreGuests(ctx, deps.Repo, i, guests, proxmox.DefaultGuestRetention)
+			stored, _, err := proxmox.StoreGuests(ctx, deps.Repo, i, guests, retention)
 			if err != nil {
 				fmt.Fprintf(deps.ErrOut, "Storing guests: %v\n", err)
 			}
