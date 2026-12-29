@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eun/filter-go"
 	_ "github.com/jackc/pgx/v5/stdlib" // register the "pgx" driver
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // register the "sqlite" driver
 
-	"proxpass/internal/filter"
 	"proxpass/internal/models"
 )
 

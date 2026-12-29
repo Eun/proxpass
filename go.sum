@@ -1,3 +1,5 @@
+github.com/Eun/filter-go v0.0.0-20261229125553-364bb613df2d h1:eOUvPSz0Ij0+izvq7KjypbdZj2hbFKxXpnr+4/IitQ8=
+github.com/Eun/filter-go v0.0.0-20261229125553-364bb613df2d/go.mod h1:aBp0daRxdBS64EJAjk9fv7BygTsqDwbrcbf/YxtVWLI=
 github.com/RaveNoX/go-jsoncommentstrip v1.0.0/go.mod h1:78ihd09MekBnJnxpICcwzCMzGrKSKYe4AqU6PDYYpjk=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0 h1:axGnT1gRIfimI7gJifB699GoE/oq+F2MU7Dml6nw9rQ=
 github.com/apapsch/go-jsonmerge/v2 v2.0.0/go.mod h1:lvDnEdqiQrp0O42VQGgmlKpxL1AP2+08jFMw88y4klk=

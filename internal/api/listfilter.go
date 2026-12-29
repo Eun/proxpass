@@ -1,6 +1,6 @@
 package api
 
-import "proxpass/internal/filter"
+import "github.com/Eun/filter-go"
 
 // Field maps for the admin list endpoints that filter in memory (the two
 // access-rule lists push their filter down to SQL instead). Keys are the JSON

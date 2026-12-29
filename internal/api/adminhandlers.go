@@ -8,8 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eun/filter-go"
+
 	"proxpass/internal/db"
-	"proxpass/internal/filter"
 	"proxpass/internal/models"
 	"proxpass/internal/proxmox"
 	"proxpass/internal/sshhostkey"
