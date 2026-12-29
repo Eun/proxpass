@@ -48,6 +48,12 @@ type mockGuest struct {
 	// (unprivileged) or, when false, by omitting the key -- matching how a
 	// real Proxmox reports a privileged container. Ignored for QEMU.
 	Unprivileged bool `json:"-"`
+	// Meta is served as the config's "meta" property (the creation-time
+	// identity Proxmox records, e.g. "ctime=1700000000,uid=abc"). Empty
+	// omits the key, as a guest created before Proxmox 8.x would.
+	Meta string `json:"-"`
+	// SMBIOS1 is served as the QEMU config's "smbios1" property.
+	SMBIOS1 string `json:"-"`
 }
 
 // NewMockAPIServer creates a mock Proxmox API server with the given
@@ -171,6 +177,50 @@ func (m *MockAPIServer) AddQEMU(node string, vmid int, name, status string) {
 	n.QEMU = append(n.QEMU, mockGuest{VMID: vmid, Name: name, Status: status})
 }
 
+// AddLXCWithMeta adds a mock LXC container whose config reports the given
+// "meta" property.
+func (m *MockAPIServer) AddLXCWithMeta(node string, vmid int, name, status, meta string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := m.ensureNode(node)
+	n.LXC = append(n.LXC, mockGuest{VMID: vmid, Name: name, Status: status, Meta: meta})
+}
+
+// AddQEMUWithMeta adds a mock QEMU VM whose config reports the given "meta"
+// property.
+func (m *MockAPIServer) AddQEMUWithMeta(node string, vmid int, name, status, meta string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := m.ensureNode(node)
+	n.QEMU = append(n.QEMU, mockGuest{VMID: vmid, Name: name, Status: status, Meta: meta})
+}
+
+// AddQEMUWithSMBIOS adds a mock QEMU VM whose config has no "meta" but the
+// given "smbios1" property (e.g. "uuid=1234,manufacturer=...").
+func (m *MockAPIServer) AddQEMUWithSMBIOS(node string, vmid int, name, status, smbios1 string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := m.ensureNode(node)
+	n.QEMU = append(n.QEMU, mockGuest{VMID: vmid, Name: name, Status: status, SMBIOS1: smbios1})
+}
+
+// RenameGuest renames a mock guest, leaving everything else (its meta
+// included) alone, as a rename in Proxmox does.
+func (m *MockAPIServer) RenameGuest(node, kind string, vmid int, name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := m.ensureNode(node)
+	list := n.LXC
+	if kind == guestTypeQEMU {
+		list = n.QEMU
+	}
+	for i := range list {
+		if list[i].VMID == vmid {
+			list[i].Name = name
+		}
+	}
+}
+
 // AddTermProxy registers a mock termproxy ticket for a guest.
 // kind must be "lxc" or "qemu".
 func (m *MockAPIServer) AddTermProxy(node, kind string, vmid int, ticket string, port int) {
@@ -288,9 +338,10 @@ func (m *MockAPIServer) handleNodePaths(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// /api2/json/nodes/{node}/lxc/{vmid}/config
-	if len(parts) == 4 && parts[1] == guestTypeLXC && parts[3] == "config" && r.Method == http.MethodGet {
-		m.handleLXCConfig(w, r, nodeName, parts[2])
+	// /api2/json/nodes/{node}/{lxc|qemu}/{vmid}/config
+	if len(parts) == 4 && (parts[1] == guestTypeLXC || parts[1] == guestTypeQEMU) &&
+		parts[3] == "config" && r.Method == http.MethodGet {
+		m.handleGuestConfig(w, r, nodeName, parts[1], parts[2])
 		return
 	}
 
@@ -327,12 +378,13 @@ func (m *MockAPIServer) handleNodeGuests(w http.ResponseWriter, _ *http.Request,
 	writeJSON(w, map[string]any{apiDataKey: guests})
 }
 
-// handleLXCConfig serves GET /api2/json/nodes/{node}/lxc/{vmid}/config.
+// handleGuestConfig serves GET /api2/json/nodes/{node}/{lxc|qemu}/{vmid}/config.
 //
 // It mirrors Proxmox: an unprivileged container reports "unprivileged": 1,
-// while a privileged one OMITS the key entirely. A guest the mock does not
-// know is a 404, as a real node would answer for a nonexistent vmid.
-func (m *MockAPIServer) handleLXCConfig(w http.ResponseWriter, r *http.Request, nodeName, vmidStr string) {
+// while a privileged one OMITS the key entirely, and "meta" is present only
+// when the guest has one. A guest the mock does not know is a 404, as a real
+// node would answer for a nonexistent vmid.
+func (m *MockAPIServer) handleGuestConfig(w http.ResponseWriter, r *http.Request, nodeName, kind, vmidStr string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -341,13 +393,23 @@ func (m *MockAPIServer) handleLXCConfig(w http.ResponseWriter, r *http.Request, 
 		http.NotFound(w, r)
 		return
 	}
-	for _, g := range n.LXC {
+	list := n.LXC
+	if kind == guestTypeQEMU {
+		list = n.QEMU
+	}
+	for _, g := range list {
 		if fmt.Sprintf("%d", g.VMID) != vmidStr {
 			continue
 		}
 		cfg := map[string]any{}
-		if g.Unprivileged {
+		if g.Unprivileged && kind == guestTypeLXC {
 			cfg["unprivileged"] = 1
+		}
+		if g.Meta != "" {
+			cfg["meta"] = g.Meta
+		}
+		if g.SMBIOS1 != "" && kind == guestTypeQEMU {
+			cfg["smbios1"] = g.SMBIOS1
 		}
 		writeJSON(w, map[string]any{apiDataKey: cfg})
 		return

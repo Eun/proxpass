@@ -255,15 +255,62 @@ type guestEntry struct {
 	Status string `json:"status"`
 }
 
-// lxcConfigResponse is the subset of GET /nodes/{node}/lxc/{vmid}/config we
-// read. Proxmox reports unprivileged as the integer 1 for an unprivileged
+// guestConfigResponse is the subset of GET /nodes/{node}/{lxc|qemu}/{vmid}/config
+// we read. Proxmox reports unprivileged as the integer 1 for an unprivileged
 // container and OMITS the key (or reports 0) for a privileged one, so a plain
 // int whose zero value is 0 maps a missing key to privileged -- the safe
 // default. See models.Guest.Unprivileged.
-type lxcConfigResponse struct {
+//
+// Meta and SMBIOS1 feed the identity fingerprint, see guestIdentity. Digest
+// is deliberately NOT read: it changes with every config edit, so using it
+// would make a rename or a memory change look like a different guest.
+type guestConfigResponse struct {
 	Data struct {
-		Unprivileged int `json:"unprivileged"`
+		Unprivileged int    `json:"unprivileged"`
+		Meta         string `json:"meta"`
+		SMBIOS1      string `json:"smbios1"`
 	} `json:"data"`
+}
+
+// parseKV splits a Proxmox property string ("a=1,b=2") into its pairs. Items
+// without an equals sign are skipped.
+func parseKV(s string) map[string]string {
+	out := map[string]string{}
+	for _, item := range strings.Split(s, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(item), "=")
+		if ok && k != "" && v != "" {
+			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return out
+}
+
+// guestIdentity builds the identity fingerprint of a guest from its config,
+// or "" when the config records none.
+//
+// A vmid is reused when a guest is destroyed and another created, so grants
+// must follow the guest, not the number. The creation-time fields of the
+// "meta" property are stable for the life of a guest and change when it is
+// re-created: uid if present, else ctime. A QEMU guest without meta falls
+// back to the smbios1 uuid. The config digest and the name are never used:
+// the digest changes on every edit and a rename must keep the guest's grants.
+//
+// Not verified against a real Proxmox node: the field names follow the
+// Proxmox config schema; see doc/architecture.md.
+func guestIdentity(guestType models.GuestType, meta, smbios1 string) string {
+	m := parseKV(meta)
+	if uid := m["uid"]; uid != "" {
+		return "uid:" + uid
+	}
+	if ctime := m["ctime"]; ctime != "" {
+		return "ctime:" + ctime
+	}
+	if guestType == models.GuestTypeVM {
+		if uuid := parseKV(smbios1)["uuid"]; uuid != "" {
+			return "smbios:" + uuid
+		}
+	}
+	return ""
 }
 
 // --- internal helpers ---
@@ -337,38 +384,39 @@ func (c *APIClient) getNodeGuests(ctx context.Context, node, kind string, guestT
 			Name:      entry.Name,
 			Status:    normalizeStatus(entry.Status),
 		}
-		// Privilege is a container concept: a VM has no user namespace,
-		// and only the lxc config endpoint reports the flag. Reading it
-		// is what lets a command entering a PRIVILEGED container skip
-		// nsenter -U, which would otherwise fail with EINVAL. A fetch
-		// error leaves Unprivileged at its false (privileged) default --
-		// the safe choice, see models.Guest.Unprivileged.
-		if guestType == models.GuestTypeCT {
-			unpriv, err := c.getLXCUnprivileged(ctx, node, entry.VMID)
-			if err != nil {
-				return nil, fmt.Errorf("get lxc %d config on node %s: %w", entry.VMID, node, err)
-			}
-			g.Unprivileged = unpriv
+		// The config gives the identity fingerprint and, for a container,
+		// whether it is unprivileged. Privilege is a container concept: a
+		// VM has no user namespace. Reading it is what lets a command
+		// entering a PRIVILEGED container skip nsenter -U, which would
+		// otherwise fail with EINVAL. A fetch error for a container fails
+		// the pass; for a VM the config was never needed before, so an
+		// error there only leaves the fingerprint empty (adopt, never
+		// supersede) rather than making discovery fail.
+		cfg, err := c.getGuestConfig(ctx, node, kind, entry.VMID)
+		switch {
+		case err == nil:
+			g.Unprivileged = guestType == models.GuestTypeCT && cfg.Data.Unprivileged == 1
+			g.IdentityFingerprint = guestIdentity(guestType, cfg.Data.Meta, cfg.Data.SMBIOS1)
+		case guestType == models.GuestTypeCT:
+			return nil, fmt.Errorf("get lxc %d config on node %s: %w", entry.VMID, node, err)
 		}
 		guests = append(guests, g)
 	}
 	return guests, nil
 }
 
-// getLXCUnprivileged reports whether container vmid on node runs unprivileged,
-// read from GET /nodes/{node}/lxc/{vmid}/config. A privileged container (the
-// key absent or 0) returns false.
-func (c *APIClient) getLXCUnprivileged(ctx context.Context, node string, vmid int) (bool, error) {
-	path := fmt.Sprintf("/api2/json/nodes/%s/lxc/%d/config", node, vmid)
+// getGuestConfig reads GET /nodes/{node}/{kind}/{vmid}/config.
+func (c *APIClient) getGuestConfig(ctx context.Context, node, kind string, vmid int) (*guestConfigResponse, error) {
+	path := fmt.Sprintf("/api2/json/nodes/%s/%s/%d/config", node, kind, vmid)
 	body, err := c.doGet(ctx, path)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	var resp lxcConfigResponse
+	var resp guestConfigResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return false, fmt.Errorf("decode lxc config response: %w", err)
+		return nil, fmt.Errorf("decode %s config response: %w", kind, err)
 	}
-	return resp.Data.Unprivileged == 1, nil
+	return &resp, nil
 }
 
 // Compile-time check: *APIClient must satisfy GuestDiscoverer.
