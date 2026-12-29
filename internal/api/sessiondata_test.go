@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"proxpass/internal/api"
 	"proxpass/internal/db"
@@ -395,5 +396,27 @@ func TestSessionDataEndpointsNeedACredential(t *testing.T) {
 			t.Errorf("%s %s without a credential: status = %d, want 401",
 				tc.method, tc.path, rec.Code)
 		}
+	}
+}
+
+// A guest that is down is refused for everyone, an administrator included:
+// admins skip the grant check, so only the guest's own state stops them.
+func TestConnectRefusesAnOfflineGuestEvenForAnAdmin(t *testing.T) {
+	h, repo := newTestServer(t)
+	inst := seedInstance(t, repo, testInstanceName)
+	guest := seedGuest(t, repo, inst.ID, 100, "gone")
+	if _, err := repo.ReconcileGuests(t.Context(), inst.ID, nil, time.Hour, time.Now()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	cred := exchange(t, h, repo, &models.SessionIdentity{
+		LoginName: userAliasName, IdentityName: api.AdminUser, IsAdmin: true,
+	})
+	rec := postWithToken(t, h, fmt.Sprintf("/session/connect/%d", guest.ID), cred.Token)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), secretTokenValue) {
+		t.Fatalf("a refused connect leaked the API token secret: %s", rec.Body.String())
 	}
 }
