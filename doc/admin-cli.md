@@ -129,6 +129,10 @@ ssh -p 2222 admin@proxpass admin-key rm \
 ssh -p 2222 admin@proxpass discover
 ```
 
+Discovery never deletes a stopped guest's grants right away: see
+[guest lifecycle](architecture.md#guest-lifecycle-and-grants). Guests that are
+offline, superseded or awaiting review are listed but cannot be connected to.
+
 All `ls` commands support `--json` for machine-readable output.
 
 ## REST API

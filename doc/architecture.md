@@ -91,6 +91,30 @@ Access to a **guest** is checked in order:
 2. **Group rule** — client belongs to a group that is granted access to the guest
 3. **Default policy** — client or their group is listed in the global default policy
 
+### Guest lifecycle and grants
+
+Grants belong to a guest *row*, and a row is tied to a guest *identity*, not
+just a VMID.
+
+- **Downtime keeps grants.** A guest that is stopped or absent from a
+  discovery pass is marked missing (`missing_since`, set once) but keeps its
+  rows in `access_rules`. It is not connectable while missing, under any rule
+  including the default policy, and administrators cannot open it either. It
+  still shows in the admin guest list, as offline. When it comes back, the
+  grants are back.
+- **Retention.** A missing guest and its grants are deleted only once it has
+  been missing longer than `--guest-retention` (default 30 days; `0` deletes
+  at once, as before). A failed discovery never prunes anything.
+- **VMID reuse does not inherit grants.** Discovery reads an identity
+  fingerprint from the guest's Proxmox config `meta` property (`uid`, else
+  `ctime`; for VMs also the `smbios1` uuid as a fallback). When a VMID shows up with a
+  different fingerprint, the old row is marked superseded (grants kept, not
+  connectable) and a new row is created with no grants.
+- **Unverifiable guests need review.** A newly discovered guest whose config
+  has no usable fingerprint is flagged `needs_review` and is not connectable
+  until an administrator confirms it. Existing guests with no stored
+  fingerprint adopt the first one they report.
+
 ### Granting a node
 
 `access grant --instance <name>` grants a shell on the Proxmox node itself,
