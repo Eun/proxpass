@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -566,6 +567,25 @@ func (r *AdminRepository) CheckInstanceSSHAccess(ctx context.Context, inst *mode
 	return errors.New(out.Err)
 }
 
+// --- Guests ---
+
+// ConfirmGuest clears needs_review on a guest, over POST /v1/guests/{id}/confirm.
+// The returned row is discarded: the Repository method reports only an error.
+// A 404 comes back as sql.ErrNoRows, as it does from the real repository.
+func (r *AdminRepository) ConfirmGuest(ctx context.Context, id int64) error {
+	resp, err := r.api.ConfirmGuestWithResponse(ctx, id)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode() == http.StatusNotFound {
+		return sql.ErrNoRows
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return apiError(resp.StatusCode(), resp.Body)
+	}
+	return nil
+}
+
 // --- Not reachable from a session ---
 //
 // These exist only to satisfy db.Repository. A session never calls them: the
@@ -585,8 +605,18 @@ func (r *AdminRepository) UpsertGuest(context.Context, *models.Guest) error {
 	panic(unsupported("UpsertGuest"))
 }
 
-func (r *AdminRepository) RemoveGuestsNotIn(context.Context, int64, []int) (int, error) {
-	panic(unsupported("RemoveGuestsNotIn"))
+func (r *AdminRepository) UpsertDiscoveredGuest(context.Context, *models.Guest) error {
+	panic(unsupported("UpsertDiscoveredGuest"))
+}
+
+func (r *AdminRepository) RebindGuestAccess(context.Context, int64, int64) error {
+	panic(unsupported("RebindGuestAccess"))
+}
+
+func (r *AdminRepository) ReconcileGuests(
+	context.Context, int64, []db.SeenGuest, time.Duration, time.Time,
+) (int, error) {
+	panic(unsupported("ReconcileGuests"))
 }
 
 func (r *AdminRepository) UpdateClient(context.Context, *models.Client) error {

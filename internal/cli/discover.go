@@ -13,9 +13,14 @@ func discoverCmd(deps *Deps) *ucli.Command {
 	return &ucli.Command{
 		Name:  "discover",
 		Usage: "Run guest discovery on all instances now",
-		Action: func(ctx context.Context, _ *ucli.Command) error {
+		Flags: []ucli.Flag{guestRetentionFlag()},
+		Action: func(ctx context.Context, cmd *ucli.Command) error {
 			if deps.Discoverer == nil {
 				return fmt.Errorf("discovery not configured")
+			}
+			retention, err := guestRetention(ctx, deps, cmd)
+			if err != nil {
+				return err
 			}
 			instances, err := deps.Repo.ListProxmoxInstances(ctx)
 			if err != nil {
@@ -36,12 +41,12 @@ func discoverCmd(deps *Deps) *ucli.Command {
 				// Shared with the background discovery loop so a manual
 				// pass produces exactly the same guest list: only running
 				// guests are stored, and anything gone is pruned.
-				stored, removed, err := proxmox.StoreGuests(ctx, deps.Repo, inst, guests)
+				stored, removed, err := proxmox.StoreGuests(ctx, deps.Repo, inst, guests, retention)
 				if err != nil {
 					fmt.Fprintf(deps.ErrOut, "Instance %q: %v\n", inst.Name, err)
 				}
 				fmt.Fprintf(deps.Out,
-					"Instance %q: %d running guest(s) of %d discovered, %d stale removed.\n",
+					"Instance %q: %d running guest(s) of %d discovered, %d expired removed.\n",
 					inst.Name, stored, len(guests), removed)
 				total += stored
 			}

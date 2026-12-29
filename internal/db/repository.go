@@ -8,6 +8,14 @@ import (
 	"proxpass/internal/models"
 )
 
+// SeenGuest is what one discovery pass reported about a guest, as much as
+// ReconcileGuests needs to decide whether a row's guest is gone.
+type SeenGuest struct {
+	ProxmoxID   int
+	Running     bool
+	Fingerprint string
+}
+
 type Repository interface {
 	// Lifecycle
 	Close() error
@@ -19,15 +27,36 @@ type Repository interface {
 	RemoveProxmoxInstance(ctx context.Context, id int64) error
 
 	// Guests
+	// UpsertGuest stores a guest, matching on (proxmox_id, instance_id)
+	// among the rows that still hold the vmid, then on identity: a guest
+	// whose IdentityFingerprint differs from the stored one is a DIFFERENT
+	// guest that re-used the vmid, so the old row is marked superseded (its
+	// grants stay with it) and a new row with no grants is inserted.
 	UpsertGuest(ctx context.Context, guest *models.Guest) error
+	// UpsertDiscoveredGuest is UpsertGuest for a guest discovery read from
+	// Proxmox. It differs in one way: a brand-new row with no identity
+	// fingerprint is marked NeedsReview and has no access until confirmed.
+	UpsertDiscoveredGuest(ctx context.Context, guest *models.Guest) error
 	ListGuests(ctx context.Context) ([]*models.Guest, error)
 	GetGuestByID(ctx context.Context, id int64) (*models.Guest, error)
-	// RemoveGuestsNotIn deletes every guest of an instance whose Proxmox
-	// vmid is absent from keep, and returns how many were removed. Access
-	// rules referencing those guests are removed with them, since a rule
-	// pointing at a vanished guest would silently grant access to whatever
-	// reused its row id.
-	RemoveGuestsNotIn(ctx context.Context, instanceID int64, keep []int) (int, error)
+	// ConfirmGuest clears NeedsReview. sql.ErrNoRows when there is no such guest.
+	ConfirmGuest(ctx context.Context, id int64) error
+	// RebindGuestAccess moves the access rules of guest row from onto guest
+	// row to, dropping any that to already has. It is how an administrator
+	// carries the grants of a superseded guest over to the guest that took
+	// its vmid; nothing does it automatically.
+	RebindGuestAccess(ctx context.Context, from, to int64) error
+	// ReconcileGuests applies a discovery pass to the instance's guests that
+	// it did not just upsert as running: they are marked missing (once,
+	// keeping their access rules, so downtime costs no grants) and are
+	// deleted together with their rules only when they are gone for good --
+	// absent, superseded, or reported with a different identity -- and have
+	// been missing longer than retention. A guest merely stopped on the host
+	// is not gone. retention 0 deletes every non-running guest at once, the
+	// behavior before grants were kept. Returns how many rows were deleted.
+	ReconcileGuests(
+		ctx context.Context, instanceID int64, seen []SeenGuest, retention time.Duration, now time.Time,
+	) (int, error)
 
 	// Clients
 	AddClient(ctx context.Context, client *models.Client) error
@@ -133,4 +162,10 @@ const (
 	// proxpass, shown in the guest console's status bar. Empty when the
 	// deployment has not been told what it is.
 	SettingPublicEndpoint = "public_endpoint"
+
+	// SettingGuestRetention is the --guest-retention value `proxpass serve'
+	// runs with, as a Go duration string. The admin CLI runs in a session,
+	// which cannot see serve's environment, so it reads the value from here
+	// to use the same retention as the background discovery loop.
+	SettingGuestRetention = "guest_retention"
 )

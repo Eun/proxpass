@@ -23,6 +23,9 @@ const (
 	testEndpoint    = "proxpass.example"
 	testClientAlice = "alice"
 	testSSHHost     = "pve.example"
+	// Instance credentials seeded by several tests in this package.
+	testAPITokenID     = "root@pam!tok"
+	testAPITokenSecret = "secret"
 )
 
 // newAdminHandler returns a handler over a fresh in-memory repo plus a
@@ -76,10 +79,10 @@ func TestAddInstanceRoundTrips(t *testing.T) {
 	h, _, ctx := newAdminHandler(t)
 
 	body := AddInstanceJSONRequestBody{
-		Name:             "pve",
+		Name:             testInstanceName,
 		APIURL:           "https://pve:8006",
-		APITokenID:       "root@pam!tok",
-		APITokenSecret:   "secret",
+		APITokenID:       testAPITokenID,
+		APITokenSecret:   testAPITokenSecret,
 		ConsoleTransport: ProxmoxInstanceConsoleTransportTermproxy,
 		Node:             "pve1",
 		InsecureTLS:      true,
@@ -160,6 +163,78 @@ func TestGetMissingInstanceIs404(t *testing.T) {
 	}
 	if _, ok := resp.(GetInstance404JSONResponse); !ok {
 		t.Fatalf("GetInstance returned %T, want GetInstance404JSONResponse", resp)
+	}
+}
+
+// A guest discovered without a readable identity needs review and is refused
+// for everyone, an administrator included. Confirming it returns the updated
+// row and makes the guest connectable; a missing guest is a 404.
+func TestConfirmGuestMakesItConnectable(t *testing.T) {
+	h, repo, ctx := newAdminHandler(t)
+
+	inst := &models.ProxmoxInstance{
+		Name: testInstanceName, APIURL: "https://pve:8006", APITokenID: testAPITokenID,
+		APITokenSecret: testAPITokenSecret, ConsoleTransport: models.ConsoleTransportTermProxy, Node: "pve1",
+	}
+	if err := repo.AddProxmoxInstance(t.Context(), inst); err != nil {
+		t.Fatalf("seed instance: %v", err)
+	}
+	guest := &models.Guest{
+		Type: models.GuestTypeCT, Name: "web", Status: models.StatusRunning,
+		ProxmoxID: 100, InstanceID: inst.ID,
+	}
+	if err := repo.UpsertDiscoveredGuest(t.Context(), guest); err != nil {
+		t.Fatalf("seed guest: %v", err)
+	}
+	if !guest.NeedsReview {
+		t.Fatalf("seeded guest = %+v, want needs_review", guest)
+	}
+
+	connect := func() ConnectSessionGuestResponseObject {
+		t.Helper()
+		resp, err := h.ConnectSessionGuest(ctx, ConnectSessionGuestRequestObject{GuestID: guest.ID})
+		if err != nil {
+			t.Fatalf("ConnectSessionGuest: %v", err)
+		}
+		return resp
+	}
+	if _, ok := connect().(ConnectSessionGuest403JSONResponse); !ok {
+		t.Fatalf("a guest needing review must be refused before it is confirmed")
+	}
+
+	resp, err := h.ConfirmGuest(ctx, ConfirmGuestRequestObject{ID: guest.ID})
+	if err != nil {
+		t.Fatalf("ConfirmGuest: %v", err)
+	}
+	ok, isOK := resp.(ConfirmGuest200JSONResponse)
+	if !isOK {
+		t.Fatalf("ConfirmGuest returned %T, want 200", resp)
+	}
+	if ok.ID != guest.ID || (ok.NeedsReview != nil && *ok.NeedsReview) {
+		t.Fatalf("ConfirmGuest row = %+v, want id %d with needs_review cleared", ok, guest.ID)
+	}
+	if _, ok := connect().(ConnectSessionGuest200JSONResponse); !ok {
+		t.Fatalf("a confirmed guest must be connectable")
+	}
+
+	missing, err := h.ConfirmGuest(ctx, ConfirmGuestRequestObject{ID: 9999})
+	if err != nil {
+		t.Fatalf("ConfirmGuest(missing) returned a hard error, want a 404: %v", err)
+	}
+	if _, ok := missing.(ConfirmGuest404JSONResponse); !ok {
+		t.Fatalf("ConfirmGuest(missing) returned %T, want 404", missing)
+	}
+}
+
+// Confirming is an administrator operation; a client credential reaches nothing.
+func TestConfirmGuestRefusesANonAdmin(t *testing.T) {
+	h, repo, _ := newAdminHandler(t)
+	resp, err := h.ConfirmGuest(clientCtx(t, repo), ConfirmGuestRequestObject{ID: 1})
+	if err != nil {
+		t.Fatalf("ConfirmGuest: %v", err)
+	}
+	if _, ok := resp.(ConfirmGuest403JSONResponse); !ok {
+		t.Fatalf("ConfirmGuest returned %T, want 403", resp)
 	}
 }
 

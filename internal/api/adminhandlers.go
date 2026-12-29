@@ -742,6 +742,42 @@ func (h *SessionHandler) GetGuest(
 	return GetGuest200JSONResponse(toAPIGuestRow(guest)), nil
 }
 
+// ConfirmGuest clears needs_review on a guest, so its grants take effect.
+//
+// A guest flagged for review is refused at connect time for everyone,
+// administrators included, until an administrator vouches for it here. The
+// updated row is returned so the caller sees the flag cleared. A missing row
+// is a 404.
+func (h *SessionHandler) ConfirmGuest(
+	ctx context.Context, request ConfirmGuestRequestObject,
+) (ConfirmGuestResponseObject, error) {
+	if denied, ok, err := gateAdmin(ctx, h,
+		func(reason string) ConfirmGuestResponseObject {
+			return ConfirmGuest401JSONResponse{UnauthorizedJSONResponse{Error: reason}}
+		},
+		func() ConfirmGuestResponseObject {
+			return ConfirmGuest403JSONResponse{ForbiddenJSONResponse{Error: errNotAdminAPI.Error()}}
+		},
+	); !ok {
+		return denied, err
+	}
+	if err := h.repo.ConfirmGuest(ctx, request.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ConfirmGuest404JSONResponse{NotFoundJSONResponse{Error: errNoSuchGuest}}, nil
+		}
+		return nil, err
+	}
+	guest, err := h.repo.GetGuestByID(ctx, request.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ConfirmGuest404JSONResponse{NotFoundJSONResponse{Error: errNoSuchGuest}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	h.recordAdmin(ctx, EventGuestConfirmed, map[string]any{paramName: guest.Name, paramID: guest.ID})
+	return ConfirmGuest200JSONResponse(toAPIGuestRow(guest)), nil
+}
+
 // --- Access Rules (guests) ---
 
 // ListAccessRules returns every guest access rule, one row per guest.
@@ -1431,7 +1467,7 @@ func (h *SessionHandler) discoverInstance(
 	}
 	row.Discovered = len(guests)
 
-	stored, removed, err := proxmox.StoreGuests(ctx, h.repo, inst, guests)
+	stored, removed, err := proxmox.StoreGuests(ctx, h.repo, inst, guests, h.guestRetention)
 	if err != nil {
 		msg := err.Error()
 		row.Error = &msg

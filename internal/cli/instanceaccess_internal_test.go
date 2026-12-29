@@ -56,6 +56,7 @@ func runCLI(t *testing.T, repo db.Repository, args ...string) (string, error) {
 		accessCmd(deps),
 		clientCmd(deps),
 		groupCmd(deps),
+		guestCmd(deps),
 		instanceCmd(deps),
 	}}
 	err := cmd.Run(context.Background(), append([]string{testBinary}, args...))

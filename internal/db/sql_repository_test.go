@@ -1223,3 +1223,50 @@ func TestTokensExpire(t *testing.T) {
 		})
 	}
 }
+
+// TestUpsertGuestWithADifferentIdentityDoesNotInheritGrants covers a vmid
+// that is reused by a different guest: the grants belong to the old guest.
+func TestUpsertGuestWithADifferentIdentityDoesNotInheritGrants(t *testing.T) {
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	old := &models.Guest{
+		Type: models.GuestTypeCT, Name: "web", Status: models.StatusRunning,
+		ProxmoxID: 100, InstanceID: 1, IdentityFingerprint: "uid:aaa",
+	}
+	if err := repo.UpsertGuest(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	c := &models.Client{Name: testClientName, PublicKeys: []string{testKey}, GroupIDs: []int64{}}
+	if err := repo.AddClient(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.GrantClientAccess(ctx, c.ID, []int64{old.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := &models.Guest{
+		Type: models.GuestTypeCT, Name: "web-renamed", Status: models.StatusRunning,
+		ProxmoxID: 100, InstanceID: 1, IdentityFingerprint: "uid:aaa",
+	}
+	if err := repo.UpsertGuest(ctx, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if renamed.ID != old.ID {
+		t.Fatalf("a rename changed the row: %d vs %d", renamed.ID, old.ID)
+	}
+
+	fresh := &models.Guest{
+		Type: models.GuestTypeCT, Name: "other", Status: models.StatusRunning,
+		ProxmoxID: 100, InstanceID: 1, IdentityFingerprint: "uid:bbb",
+	}
+	if err := repo.UpsertGuest(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.ID == old.ID {
+		t.Fatal("a guest with a different identity reused the old row id")
+	}
+	if ok, err := repo.HasAccess(ctx, c.ID, fresh.ID); err != nil || ok {
+		t.Fatalf("new guest inherited the grant: %v, %v", ok, err)
+	}
+}

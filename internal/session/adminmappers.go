@@ -100,12 +100,13 @@ func fromAPIGroup(in *api.ClientGroup) *models.Group {
 
 func fromAPIGuestRow(in *api.GuestRow) *models.Guest {
 	return &models.Guest{
-		ID:         in.ID,
-		InstanceID: in.InstanceID,
-		Name:       in.Name,
-		ProxmoxID:  in.ProxmoxID,
-		Status:     models.Status(in.Status),
-		Type:       models.GuestType(in.Type),
+		ID:          in.ID,
+		InstanceID:  in.InstanceID,
+		Name:        in.Name,
+		ProxmoxID:   in.ProxmoxID,
+		Status:      models.Status(in.Status),
+		Type:        models.GuestType(in.Type),
+		NeedsReview: in.NeedsReview != nil && *in.NeedsReview,
 	}
 }
 

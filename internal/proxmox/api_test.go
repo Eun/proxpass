@@ -431,3 +431,75 @@ func TestAPIClientDiscoverGuestsPrivilege(t *testing.T) {
 		t.Errorf("vm 200: got Unprivileged=true, want false (VMs have no user namespace)")
 	}
 }
+
+// discoverFingerprints returns the identity fingerprint of every guest the
+// mock reports, keyed by vmid.
+func discoverFingerprints(t *testing.T, api *testenv.MockAPIServer) map[int]string {
+	t.Helper()
+	inst := &models.ProxmoxInstance{
+		APIURL: api.URL(), InsecureTLS: true,
+		APITokenID: testTokenID, APITokenSecret: testTokenSecret,
+		SSHHost: testNode1,
+	}
+	client, err := proxmox.NewAPIClient(inst)
+	if err != nil {
+		t.Fatalf("NewAPIClient: %v", err)
+	}
+	guests, err := client.DiscoverGuests(context.Background())
+	if err != nil {
+		t.Fatalf("DiscoverGuests: %v", err)
+	}
+	out := make(map[int]string, len(guests))
+	for _, g := range guests {
+		out[g.ProxmoxID] = g.IdentityFingerprint
+	}
+	return out
+}
+
+// The identity fingerprint comes from the config's creation-time "meta":
+// uid first, then ctime. A rename changes neither, so it keeps the
+// fingerprint, which is what lets a renamed guest keep its grants.
+func TestAPIClientReadsTheIdentityFingerprint(t *testing.T) {
+	api := testenv.NewMockAPIServer(testTokenID, testTokenSecret)
+	defer api.Close()
+
+	api.AddLXCWithMeta(testNode1, 100, "web", "running", "ctime=1700000000,uid=abc-123")
+	api.AddLXCWithMeta(testNode1, 101, "db", "running", "ctime=1700000001")
+	api.AddLXC(testNode1, 102, "bare", "running") // no meta: no identity
+	api.AddQEMUWithMeta(testNode1, 200, "vm", "running", "ctime=1700000002")
+
+	got := discoverFingerprints(t, api)
+	want := map[int]string{
+		100: "uid:abc-123",
+		101: "ctime:1700000001",
+		102: "",
+		200: "ctime:1700000002",
+	}
+	for vmid, w := range want {
+		if got[vmid] != w {
+			t.Errorf("vmid %d fingerprint = %q, want %q", vmid, got[vmid], w)
+		}
+	}
+
+	api.RenameGuest(testNode1, "lxc", 100, "web-renamed")
+	if after := discoverFingerprints(t, api); after[100] != want[100] {
+		t.Errorf("rename changed the fingerprint: %q -> %q", want[100], after[100])
+	}
+}
+
+// A QEMU guest with no meta falls back to its smbios1 uuid; one with
+// neither has no identity, and discovery then adopts rather than supersedes.
+func TestGuestIdentityFallsBackToTheSMBIOSUUID(t *testing.T) {
+	api := testenv.NewMockAPIServer(testTokenID, testTokenSecret)
+	defer api.Close()
+	api.AddQEMUWithSMBIOS(testNode1, 200, "vm", "running", "uuid=1111-2222,manufacturer=abc")
+	api.AddQEMU(testNode1, 201, "bare", "running")
+
+	got := discoverFingerprints(t, api)
+	if got[200] != "smbios:1111-2222" {
+		t.Errorf("vm fingerprint = %q, want smbios:1111-2222", got[200])
+	}
+	if got[201] != "" {
+		t.Errorf("a VM with no meta and no smbios1 has fingerprint %q, want empty", got[201])
+	}
+}

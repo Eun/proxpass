@@ -94,6 +94,7 @@ function app() {
             'group.added': 'Group added', 'group.updated': 'Group updated', 'group.removed': 'Group removed',
             'admin_key.added': 'Admin key added', 'admin_key.removed': 'Admin key removed',
             'access.granted': 'Guest access granted', 'access.revoked': 'Guest access revoked',
+            'guest.confirmed': 'Guest confirmed',
             'instance_access.granted': 'Node access granted', 'instance_access.revoked': 'Node access revoked',
             'policy.set': 'Policy changed', 'setting.changed': 'Setting changed', 'discovery.ran': 'Discovery ran',
             'session.login': 'Signed in', 'session.console.opened': 'Console opened',
@@ -633,6 +634,7 @@ function app() {
                 case 'admin_key.removed': return 'removed admin key ' + (p.key || '');
                 case 'access.granted': return 'granted ' + subj + ' access to ' + countOf(p.guest_ids) + ' guest(s)';
                 case 'access.revoked': return 'revoked ' + subj + ' access to ' + countOf(p.guest_ids) + ' guest(s)';
+                case 'guest.confirmed': return 'confirmed guest ' + name;
                 case 'instance_access.granted': return 'granted ' + subj + ' access to ' + countOf(p.instance_ids) + ' node(s)';
                 case 'instance_access.revoked': return 'revoked ' + subj + ' access to ' + countOf(p.instance_ids) + ' node(s)';
                 case 'policy.set': return 'set the default access policy (' + (p.client_count ?? 0) + ' client(s), ' + (p.group_count ?? 0) + ' group(s))';

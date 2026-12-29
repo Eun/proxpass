@@ -93,6 +93,7 @@ func instanceCmd(deps *Deps) *ucli.Command { //nolint:gocognit,funlen // CLI com
 							" from --url, so when omitted the instance has no SSH host.",
 					},
 					&ucli.StringFlag{Name: "ssh-user", Value: "root", Usage: "SSH username"},
+					guestRetentionFlag(),
 				},
 				Action: func(ctx context.Context, cmd *ucli.Command) error {
 					rawURL := cmd.String("url")
@@ -446,32 +447,43 @@ func addInstance(
 
 	// Run discovery on the new instance.
 	if deps.Discoverer != nil {
-		// Re-read to get the DB-assigned ID.
-		allInstances, err := deps.Repo.ListProxmoxInstances(ctx)
-		if err != nil {
-			return nil // non-fatal
-		}
-		for _, i := range allInstances {
-			if i.Name != inst.Name {
-				continue
-			}
-			d := deps.Discoverer(i)
-			guests, err := d.DiscoverGuests(ctx)
-			if err != nil {
-				fmt.Fprintf(deps.ErrOut, "Discovery failed: %v\n", err)
-				return nil
-			}
-			// Shared with the discovery loop: only running guests are
-			// stored, so the list cannot contain an unconnectable guest.
-			stored, _, err := proxmox.StoreGuests(ctx, deps.Repo, i, guests)
-			if err != nil {
-				fmt.Fprintf(deps.ErrOut, "Storing guests: %v\n", err)
-			}
-			fmt.Fprintf(deps.Out, "Discovered %d guests, %d running.\n", len(guests), stored)
-			break
-		}
+		discoverNewInstance(ctx, deps, cmd, inst)
 	}
 	return nil
+}
+
+// discoverNewInstance runs one discovery pass on the instance just added. It
+// never fails the add: whatever goes wrong is reported and the instance stays.
+func discoverNewInstance(ctx context.Context, deps *Deps, cmd *ucli.Command, inst *models.ProxmoxInstance) {
+	retention, err := guestRetention(ctx, deps, cmd)
+	if err != nil {
+		fmt.Fprintf(deps.ErrOut, "Discovery skipped: %v\n", err)
+		return
+	}
+	// Re-read to get the DB-assigned ID.
+	allInstances, err := deps.Repo.ListProxmoxInstances(ctx)
+	if err != nil {
+		return // non-fatal
+	}
+	for _, i := range allInstances {
+		if i.Name != inst.Name {
+			continue
+		}
+		d := deps.Discoverer(i)
+		guests, err := d.DiscoverGuests(ctx)
+		if err != nil {
+			fmt.Fprintf(deps.ErrOut, "Discovery failed: %v\n", err)
+			return
+		}
+		// Shared with the discovery loop: only running guests are
+		// stored, so the list cannot contain an unconnectable guest.
+		stored, _, err := proxmox.StoreGuests(ctx, deps.Repo, i, guests, retention)
+		if err != nil {
+			fmt.Fprintf(deps.ErrOut, "Storing guests: %v\n", err)
+		}
+		fmt.Fprintf(deps.Out, "Discovered %d guests, %d running.\n", len(guests), stored)
+		return
+	}
 }
 
 // probeSSHAccessBeforeAdd checks that the node is reachable over SSH before the
